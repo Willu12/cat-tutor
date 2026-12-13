@@ -7,13 +7,24 @@ pub struct State {
 
 #[derive(Clone, Copy, Debug)]
 pub enum Event {
-    Run,
-    Submit,
-    Result,
+    Pending,
+    Success,
+    Failed,
 }
 
 const LYING_AFTER_MS: f64 = 60_000.;
 const SLEEPING_AFTER_MS: f64 = 180_000.;
+
+impl Event {
+    pub fn parse(msg: &str) -> Result<Event, String> {
+        match msg {
+            "accepted" => Ok(Event::Success),
+            "failed" => Ok(Event::Failed),
+            "pending" => Ok(Event::Pending),
+            _ => Err(String::from("Unkown event!")),
+        }
+    }
+}
 
 impl State {
     pub fn new(now_ms: f64) -> State {
@@ -36,10 +47,10 @@ impl State {
 
     pub fn handle(&mut self, event: Event, now_ms: f64) {
         match event {
-            Event::Submit | Event::Run => {
+            Event::Pending => {
                 self.waiting_for_result = true;
             }
-            Event::Result => {
+            Event::Failed | Event::Success => {
                 self.waiting_for_result = false;
                 self.idle_since_ms = now_ms;
             }

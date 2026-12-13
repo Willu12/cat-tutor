@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::console::log_1;
@@ -9,6 +11,12 @@ use sprites::Sprites;
 
 mod state;
 use state::State;
+
+use crate::state::Event;
+
+thread_local! {
+    static EVENTS: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
+}
 
 const CAT_ELEMENT_ID: &str = "cat-tutor-root";
 const SPRITE_SIZE: u32 = 32;
@@ -23,9 +31,28 @@ pub async fn run(sprite_dir_path: &str) -> Result<(), JsValue> {
     create_overlay(sprite_dir_path).await
 }
 
+#[wasm_bindgen]
+pub fn process_event(raw_event: &str) -> Result<(), JsValue> {
+    let event = Event::parse(raw_event)?;
+    EVENTS.with_borrow_mut(|v| v.push(event));
+
+    Ok(())
+}
+
 fn log(msg: &str) {
     let formatted_msg = JsValue::from_str(&format!("[cat-tutor] {msg}"));
     log_1(&formatted_msg);
+}
+
+fn handle_registered_events(state: &mut State, performance: &Performance) {
+    let batch: Vec<Event> = EVENTS.with_borrow_mut(|events| {
+        let range = ..;
+        events.drain(range).collect()
+    });
+
+    for event in batch {
+        state.handle(event, performance.now());
+    }
 }
 
 async fn create_overlay(sprite_dir_path: &str) -> Result<(), JsValue> {
@@ -46,8 +73,9 @@ async fn create_overlay(sprite_dir_path: &str) -> Result<(), JsValue> {
 
     let sprites = Sprites::new(sprite_dir_path).await?;
     let performance = window.performance().ok_or("no perfomance")?;
-    let state = State::new(performance.now());
+    let mut state = State::new(performance.now());
     loop {
+        handle_registered_events(&mut state, &performance);
         let frame = state.frame(performance.now());
         let image = sprites.get(frame);
         rendering_ctx.clear_rect(0., 0., f64::from(SPRITE_SIZE), f64::from(SPRITE_SIZE));
